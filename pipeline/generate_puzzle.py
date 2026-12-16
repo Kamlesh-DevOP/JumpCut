@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import random
 import sys
@@ -43,7 +44,9 @@ VALID_HOPS = {4, 5, 6, 7, 8, 9}        # acceptable optimal hop counts for a puz
 MAX_RETRIES_PER_LANGUAGE = 20    # attempts before giving up on a language
 TMDB_SLEEP = 0.075               # seconds between TMDB calls (~13 req/sec)
 CACHE_SAVE_INTERVAL = 100        # save cast cache every N movies
-DEFAULT_PUZZLE_INTERVAL_MINUTES = 30
+DEFAULT_PUZZLE_INTERVAL_MINUTES = 15
+DEFAULT_MOVIE_CACHE_REFRESH_HOURS = 3
+DEFAULT_RECENT_START_AVOIDANCE_HOURS = 3
 
 ROOT = Path(__file__).resolve().parent
 CACHE_DIR = ROOT / "cache"
@@ -197,12 +200,12 @@ LANGUAGE_ORIGIN_COUNTRY: dict[str, str] = {
     # english: no country hint — too broad (US, UK, AU etc.)
 }
 
-def fetch_all_movies(tmdb: TmdbClient) -> dict[str, list[Movie]]:
+def fetch_all_movies(tmdb: TmdbClient, refresh_cache: bool = False) -> dict[str, list[Movie]]:
     raw_cache: dict[str, list[dict]] = load_json_cache(MOVIE_CACHE_PATH)
     result: dict[str, list[Movie]] = {}
 
     for lang_name, lang_code in SUPPORTED_LANGUAGES.items():
-        if lang_code in raw_cache:
+        if lang_code in raw_cache and not refresh_cache:
             print(f"[{lang_name}] Movies loaded from cache ({len(raw_cache[lang_code])} movies)")
             result[lang_name] = [_raw_to_movie(m) for m in raw_cache[lang_code]]
             continue
@@ -230,9 +233,13 @@ def fetch_all_movies(tmdb: TmdbClient) -> dict[str, list[Movie]]:
             print(f"[{lang_name}] Pass 2 done: {len(raw_movies)} movies total (deduped)")
 
         raw_cache[lang_code] = raw_movies
-        save_json_cache(MOVIE_CACHE_PATH, raw_cache)
+        if not refresh_cache:
+            save_json_cache(MOVIE_CACHE_PATH, raw_cache)
         result[lang_name] = [_raw_to_movie(m) for m in raw_movies]
         print(f"[{lang_name}] ✓ Final: {len(raw_movies)} movies")
+
+    if refresh_cache:
+        save_json_cache(MOVIE_CACHE_PATH, raw_cache)
 
     return result
 
@@ -430,11 +437,18 @@ def select_all_puzzles(
     game_graph: GameGraph,
     connector_nodes: set[str],
     puzzle_slot: str,
+    recent_start_ids: dict[str, set[int]] | None = None,
 ) -> list[SelectedPuzzle]:
     puzzles = []
     for lang_name in SUPPORTED_LANGUAGES:
         print(f"\n[{lang_name}] Selecting puzzle...")
-        puzzle = select_language_puzzle(game_graph, connector_nodes, lang_name, puzzle_slot)
+        puzzle = select_language_puzzle(
+            game_graph,
+            connector_nodes,
+            lang_name,
+            puzzle_slot,
+            (recent_start_ids or {}).get(lang_name, set()),
+        )
         print(f"[{lang_name}] Selected: '{puzzle.start_movie.title}' -> "
               f"Star: '{puzzle.star.name}' | {puzzle.optimal_hop_count} hops | "
               f"{len(puzzle.connector_actor_ids)} connectors hidden in Hard mode")
@@ -447,6 +461,7 @@ def select_language_puzzle(
     connector_nodes: set[str],
     language: str,
     puzzle_slot: str,
+    recent_start_ids: set[int] | None = None,
 ) -> SelectedPuzzle:
     G = game_graph.graph
     lang_code = SUPPORTED_LANGUAGES[language]
@@ -462,8 +477,25 @@ def select_language_puzzle(
 
     print(f"  {len(candidate_movies)} candidate start movies")
 
-    for attempt in range(MAX_RETRIES_PER_LANGUAGE):
-        start_node = random.choice(candidate_movies)
+    recent_start_ids = recent_start_ids or set()
+    fresh_candidates = [
+        node for node in candidate_movies
+        if game_graph.movies[node].tmdb_id not in recent_start_ids
+    ]
+    recently_used_candidates = [
+        node for node in candidate_movies
+        if game_graph.movies[node].tmdb_id in recent_start_ids
+    ]
+    random.shuffle(fresh_candidates)
+    random.shuffle(recently_used_candidates)
+    candidate_order = (
+        fresh_candidates[:MAX_RETRIES_PER_LANGUAGE]
+        + recently_used_candidates[:MAX_RETRIES_PER_LANGUAGE]
+    )
+    if recently_used_candidates:
+        print(f"  Avoiding {len(recently_used_candidates)} starts used in the recent-use window")
+
+    for attempt, start_node in enumerate(candidate_order):
 
         # BFS from start movie — cutoff at max valid hops
         lengths = nx.single_source_shortest_path_length(G, start_node, cutoff=max(VALID_HOPS))
@@ -479,7 +511,7 @@ def select_language_puzzle(
         ]
 
         if not valid_star_nodes:
-            print(f"  Attempt {attempt + 1}: no valid Stars found, trying new start movie...")
+            print(f"  Attempt {attempt + 1}: no valid Stars found, trying another start movie...")
             continue
 
         # Weighted random choice by actor popularity
@@ -507,7 +539,8 @@ def select_language_puzzle(
         )
 
     raise RuntimeError(
-        f"Could not select a valid puzzle for '{language}' after {MAX_RETRIES_PER_LANGUAGE} attempts. "
+        f"Could not select a valid puzzle for '{language}' after trying up to "
+        f"{MAX_RETRIES_PER_LANGUAGE} recent-free and {MAX_RETRIES_PER_LANGUAGE} recent starts. "
         f"Try increasing PAGES_PER_LANGUAGE or lowering MIN_VOTE_COUNT."
     )
 
@@ -567,14 +600,14 @@ def write_puzzles(supabase: Client, puzzles: list[SelectedPuzzle]) -> None:
 # ---------------------------------------------------------------------------
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate JumpCut thirty-minute puzzles.")
+    parser = argparse.ArgumentParser(description="Generate JumpCut scheduled puzzles.")
     parser.add_argument(
         "--date",
         help="Legacy shortcut for a midnight UTC puzzle slot, YYYY-MM-DD.",
     )
     parser.add_argument(
         "--slot",
-        help="Thirty-minute UTC puzzle slot as ISO 8601, for example 2026-11-12T12:30:00Z.",
+        help="UTC puzzle slot as ISO 8601, for example 2026-11-12T12:15:00Z.",
     )
     parser.add_argument(
         "--dry-run",
@@ -637,6 +670,50 @@ def read_puzzle_interval_minutes() -> int:
     return interval
 
 
+def read_positive_float_env(name: str, default: float) -> float:
+    value = os.getenv(name, str(default))
+    try:
+        parsed = float(value)
+    except ValueError as error:
+        raise ValueError(f"{name} must be a positive number of hours.") from error
+    if not math.isfinite(parsed) or parsed <= 0:
+        raise ValueError(f"{name} must be a positive number of hours.")
+    return parsed
+
+
+def movie_cache_is_stale(refresh_after_hours: float, now: datetime | None = None) -> bool:
+    if not MOVIE_CACHE_PATH.exists():
+        return True
+    cache_age_seconds = (now or datetime.now(timezone.utc)).timestamp() - MOVIE_CACHE_PATH.stat().st_mtime
+    return cache_age_seconds >= refresh_after_hours * 60 * 60
+
+
+def fetch_recent_start_movie_ids(
+    supabase: Client,
+    puzzle_slot: str,
+    avoidance_hours: float,
+    languages: list[str],
+) -> dict[str, set[int]]:
+    slot_time = datetime.fromisoformat(puzzle_slot.replace("Z", "+00:00"))
+    window_start = (slot_time - timedelta(hours=avoidance_hours)).isoformat().replace("+00:00", "Z")
+    recent_ids: dict[str, set[int]] = {}
+    for language in languages:
+        response = (
+            supabase.table("daily_puzzles")
+            .select("start_movie_tmdb_id")
+            .eq("language", language)
+            .gte("puzzle_slot", window_start)
+            .lt("puzzle_slot", puzzle_slot)
+            .execute()
+        )
+        recent_ids[language] = {
+            int(row["start_movie_tmdb_id"])
+            for row in (response.data or [])
+        }
+        print(f"[{language}] {len(recent_ids[language])} recently used starts excluded")
+    return recent_ids
+
+
 def resolve_puzzle_slot(slot: str | None, legacy_date: str | None, interval_minutes: int) -> str:
     if slot and legacy_date:
         raise ValueError("Use either --slot or --date, not both.")
@@ -667,6 +744,12 @@ def main() -> None:
     random.seed(args.seed)
 
     puzzle_interval_minutes = read_puzzle_interval_minutes()
+    movie_cache_refresh_hours = read_positive_float_env(
+        "MOVIE_CACHE_REFRESH_HOURS", DEFAULT_MOVIE_CACHE_REFRESH_HOURS
+    )
+    recent_start_avoidance_hours = read_positive_float_env(
+        "RECENT_START_AVOIDANCE_HOURS", DEFAULT_RECENT_START_AVOIDANCE_HOURS
+    )
     puzzle_slot = resolve_puzzle_slot(args.slot, args.date, puzzle_interval_minutes)
     languages = args.languages or list(SUPPORTED_LANGUAGES.keys())
     print(f"Generating puzzles for: {', '.join(languages)} | slot: {puzzle_slot}")
@@ -674,17 +757,17 @@ def main() -> None:
     env = read_env(args.dry_run)
     tmdb = TmdbClient(env["TMDB_API_KEY"], env["TMDB_BASE_URL"])
 
-    # Clear caches if forced refresh
-    if args.refresh_movies and MOVIE_CACHE_PATH.exists():
-        MOVIE_CACHE_PATH.unlink()
-        print("Movie cache cleared.")
+    refresh_movies = args.refresh_movies or movie_cache_is_stale(movie_cache_refresh_hours)
+    if refresh_movies:
+        reason = "--refresh-movies requested" if args.refresh_movies else f"cache is at least {movie_cache_refresh_hours:g}h old"
+        print(f"Refreshing Discover movie cache ({reason}).")
     if args.refresh_cast and CAST_CACHE_PATH.exists():
         CAST_CACHE_PATH.unlink()
         print("Cast cache cleared.")
 
     # --- Pipeline ---
     print("\n=== Step 1: Fetch movies ===")
-    all_movies = fetch_all_movies(tmdb)
+    all_movies = fetch_all_movies(tmdb, refresh_cache=refresh_movies)
 
     # Filter to requested languages only (for --languages subset)
     if args.languages:
@@ -699,8 +782,17 @@ def main() -> None:
     print("\n=== Step 4: Compute connectors ===")
     connector_nodes = compute_connector_actors(game_graph)
 
+    recent_start_ids: dict[str, set[int]] = {}
+    if env["SUPABASE_URL"] and env["SUPABASE_SERVICE_ROLE_KEY"]:
+        supabase = create_client(env["SUPABASE_URL"], env["SUPABASE_SERVICE_ROLE_KEY"])
+        recent_start_ids = fetch_recent_start_movie_ids(
+            supabase, puzzle_slot, recent_start_avoidance_hours, languages
+        )
+    else:
+        print("Supabase credentials unavailable; recent-start rotation is skipped.")
+
     print("\n=== Step 5: Select puzzles ===")
-    puzzles = select_all_puzzles(game_graph, connector_nodes, puzzle_slot)
+    puzzles = select_all_puzzles(game_graph, connector_nodes, puzzle_slot, recent_start_ids)
 
     print("\n=== Results ===")
     output = [p.to_supabase_row() for p in puzzles]

@@ -30,7 +30,7 @@ python generate_puzzle.py --dry-run
 Generate for a specific configured slot:
 
 ```sh
-python generate_puzzle.py --slot 2026-11-12T12:30:00Z --dry-run
+python generate_puzzle.py --slot 2026-11-12T12:15:00Z --dry-run
 ```
 
 Write to Supabase:
@@ -40,6 +40,13 @@ python generate_puzzle.py
 ```
 
 The script caches TMDB Discover and cast responses under `pipeline/cache/`.
+Set `MOVIE_CACHE_REFRESH_HOURS` (default `3`) to refresh the Discover movie
+pool after that many hours; the check happens on each generator run. Cast
+responses remain cached, with new movie casts fetched as needed. Set
+`RECENT_START_AVOIDANCE_HOURS` (default `3`) to avoid start movies used in the
+same language during the preceding window. The production generator reads
+recent puzzle starts from Supabase; a dry run without Supabase credentials
+skips that rotation.
 
 Without `--slot`, the generator publishes the next configured UTC slot. In
 production, an external scheduler calls the protected backend generation

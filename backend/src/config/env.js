@@ -14,9 +14,19 @@ for (const key of requiredEnv) {
   }
 }
 
-const puzzleIntervalMinutes = Number(process.env.PUZZLE_INTERVAL_MINUTES ?? 30);
+const puzzleIntervalMinutes = Number(process.env.PUZZLE_INTERVAL_MINUTES ?? 15);
 if (!Number.isInteger(puzzleIntervalMinutes) || puzzleIntervalMinutes <= 0 || 60 % puzzleIntervalMinutes !== 0) {
   throw new Error('PUZZLE_INTERVAL_MINUTES must be a positive divisor of 60.');
+}
+
+const movieCacheRefreshHours = Number(process.env.MOVIE_CACHE_REFRESH_HOURS ?? 3);
+if (!Number.isFinite(movieCacheRefreshHours) || movieCacheRefreshHours <= 0) {
+  throw new Error('MOVIE_CACHE_REFRESH_HOURS must be a positive number of hours.');
+}
+
+const recentStartAvoidanceHours = Number(process.env.RECENT_START_AVOIDANCE_HOURS ?? 3);
+if (!Number.isFinite(recentStartAvoidanceHours) || recentStartAvoidanceHours <= 0) {
+  throw new Error('RECENT_START_AVOIDANCE_HOURS must be a positive number of hours.');
 }
 
 export const config = {
@@ -30,5 +40,7 @@ export const config = {
   puzzleCronSecret: process.env.PUZZLE_CRON_SECRET ?? '',
   puzzlePythonBin: process.env.PUZZLE_PYTHON_BIN ?? (process.platform === 'win32' ? 'python' : 'python3'),
   pipelineDirectory: process.env.PIPELINE_DIRECTORY ?? path.resolve(configDirectory, '../../../pipeline'),
-  puzzleIntervalMinutes
+  puzzleIntervalMinutes,
+  movieCacheRefreshHours,
+  recentStartAvoidanceHours
 };
