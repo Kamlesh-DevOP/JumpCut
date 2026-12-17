@@ -40,13 +40,16 @@ python generate_puzzle.py
 ```
 
 The script caches TMDB Discover and cast responses under `pipeline/cache/`.
+The cast cache includes the full acting cast, matching the game API. It uses a
+versioned filename so older caches that retained only 15 cast members are not
+reused when computing optimal paths.
 Set `MOVIE_CACHE_REFRESH_HOURS` (default `3`) to refresh the Discover movie
 pool after that many hours; the check happens on each generator run. Cast
 responses remain cached, with new movie casts fetched as needed. Set
 `RECENT_START_AVOIDANCE_HOURS` (default `3`) to avoid start movies used in the
-same language during the preceding window. The production generator reads
-recent puzzle starts from Supabase; a dry run without Supabase credentials
-skips that rotation.
+same language during the preceding window. The production generator excludes
+recent starts completely and searches the remaining candidates; a dry run
+without Supabase credentials skips that rotation.
 
 Without `--slot`, the generator publishes the next configured UTC slot. In
 production, an external scheduler calls the protected backend generation

@@ -751,9 +751,9 @@ For Indian languages (Tamil, Telugu, Hindi), run a **second pass** with `with_or
 Vote count floors by language:
 ```python
 MIN_VOTE_COUNT = {
-    "tamil":   200,
-    "telugu":  200,
-    "hindi":   500,
+    "tamil":   5,
+    "telugu":  5,
+    "hindi":   5,
     "english": 1000,
 }
 ```

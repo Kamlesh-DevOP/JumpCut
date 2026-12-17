@@ -43,8 +43,8 @@ only fetched for newly discovered movies.
 
 `RECENT_START_AVOIDANCE_HOURS` controls how long a start movie is avoided after
 it was used. The default is `3` hours. Selection checks prior puzzle slots in
-Supabase for the same language, tries up to 20 not-recently-used candidates
-first, and only falls back to recently used starts if those candidates fail to
-produce a valid puzzle. Both settings are read by the Python process launched
-by the backend, so set them on the Render backend service alongside
-`PUZZLE_INTERVAL_MINUTES`.
+Supabase for the same language and excludes those movies completely. It checks
+unused candidates until it finds a valid puzzle; if none work, generation fails
+instead of repeating a recent start. Both settings are read by the Python
+process launched by the backend, so set them on the Render backend service
+alongside `PUZZLE_INTERVAL_MINUTES`.

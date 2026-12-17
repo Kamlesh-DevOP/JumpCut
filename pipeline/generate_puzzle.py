@@ -32,16 +32,14 @@ SUPPORTED_LANGUAGES: dict[str, str] = {
 
 PAGES_PER_LANGUAGE = 40
 MIN_VOTE_COUNT: dict[str, int] = {
-    "tamil":   200,
-    "telugu":  200,
-    "hindi":   500,
+    "tamil":   5,
+    "telugu":  5,
+    "hindi":   5,
     "english": 1000,
 }
-MAX_CAST_PER_MOVIE = 15          # top-billed cast members to include per movie
 CONNECTOR_PERCENTILE = 0.85      # top 15% by betweenness centrality = connector actors
 CENTRALITY_SAMPLE_K = 500        # approximation sample for betweenness centrality
 VALID_HOPS = {4, 5, 6, 7, 8, 9}        # acceptable optimal hop counts for a puzzle
-MAX_RETRIES_PER_LANGUAGE = 20    # attempts before giving up on a language
 TMDB_SLEEP = 0.075               # seconds between TMDB calls (~13 req/sec)
 CACHE_SAVE_INTERVAL = 100        # save cast cache every N movies
 DEFAULT_PUZZLE_INTERVAL_MINUTES = 15
@@ -51,7 +49,9 @@ DEFAULT_RECENT_START_AVOIDANCE_HOURS = 3
 ROOT = Path(__file__).resolve().parent
 CACHE_DIR = ROOT / "cache"
 MOVIE_CACHE_PATH = CACHE_DIR / "tmdb_movies.json"    # {lang_code: [{tmdb movie object}]}
-CAST_CACHE_PATH = CACHE_DIR / "tmdb_cast.json"       # {movie_tmdb_id: [{actor object}]}
+# Versioned because the old cache stored only 15 actors per movie. The game
+# exposes the full acting cast, so optimal paths must use full casts too.
+CAST_CACHE_PATH = CACHE_DIR / "tmdb_cast_all.json"   # {movie_tmdb_id: [{actor object}]}
 
 
 # ---------------------------------------------------------------------------
@@ -309,11 +309,11 @@ def fetch_all_cast(tmdb: TmdbClient, all_movies: dict[str, list[Movie]]) -> dict
 
     for i, movie_id in enumerate(uncached):
         raw_cast = tmdb.get_cast(movie_id)
-        # Keep top N cast by billing order, actors only (order field = billing order)
+        # Match the game API: every acting credit is selectable in gameplay.
         actors = [
             _raw_to_actor(a) for a in raw_cast
             if a.get("known_for_department") == "Acting"
-        ][:MAX_CAST_PER_MOVIE]
+        ]
 
         cast_map[movie_id] = actors
         raw_cache[str(movie_id)] = [_actor_to_raw(a) for a in actors]
@@ -482,20 +482,16 @@ def select_language_puzzle(
         node for node in candidate_movies
         if game_graph.movies[node].tmdb_id not in recent_start_ids
     ]
-    recently_used_candidates = [
-        node for node in candidate_movies
-        if game_graph.movies[node].tmdb_id in recent_start_ids
-    ]
     random.shuffle(fresh_candidates)
-    random.shuffle(recently_used_candidates)
-    candidate_order = (
-        fresh_candidates[:MAX_RETRIES_PER_LANGUAGE]
-        + recently_used_candidates[:MAX_RETRIES_PER_LANGUAGE]
-    )
-    if recently_used_candidates:
-        print(f"  Avoiding {len(recently_used_candidates)} starts used in the recent-use window")
+    excluded_count = len(candidate_movies) - len(fresh_candidates)
+    if excluded_count:
+        print(f"  Excluding {excluded_count} starts used in the recent-use window")
+    if not fresh_candidates:
+        raise RuntimeError(
+            f"No unused start movies remain for '{language}' in the recent-use window."
+        )
 
-    for attempt, start_node in enumerate(candidate_order):
+    for attempt, start_node in enumerate(fresh_candidates):
 
         # BFS from start movie — cutoff at max valid hops
         lengths = nx.single_source_shortest_path_length(G, start_node, cutoff=max(VALID_HOPS))
@@ -539,9 +535,10 @@ def select_language_puzzle(
         )
 
     raise RuntimeError(
-        f"Could not select a valid puzzle for '{language}' after trying up to "
-        f"{MAX_RETRIES_PER_LANGUAGE} recent-free and {MAX_RETRIES_PER_LANGUAGE} recent starts. "
-        f"Try increasing PAGES_PER_LANGUAGE or lowering MIN_VOTE_COUNT."
+        f"Could not select a valid puzzle for '{language}' after checking all "
+        f"{len(fresh_candidates)} start movies not used in the recent-use window. "
+        f"No recently used start was selected. Try increasing PAGES_PER_LANGUAGE "
+        f"or lowering MIN_VOTE_COUNT."
     )
 
 
