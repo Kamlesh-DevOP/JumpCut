@@ -22,7 +22,7 @@ PUZZLE_CRON_SECRET=
 PUZZLE_PYTHON_BIN=python3
 PIPELINE_DIRECTORY=/absolute/path/to/jumpcut/pipeline
 PUZZLE_INTERVAL_MINUTES=15
-MOVIE_CACHE_REFRESH_HOURS=3
+MOVIE_CACHE_REFRESH_HOURS=168
 RECENT_START_AVOIDANCE_HOURS=3
 ```
 
@@ -38,7 +38,7 @@ external scheduler running at that cadence or more frequently.
 The pipeline refreshes its TMDB Discover movie pool when the cached pool is at
 least `MOVIE_CACHE_REFRESH_HOURS` old. It checks this on each generation run,
 so the refresh happens on the first puzzle slot after the configured age is
-reached. The default is `3` hours. Existing cast data remains cached and is
+reached. The default is `168` hours (7 days). Existing cast data remains cached and is
 only fetched for newly discovered movies.
 
 `RECENT_START_AVOIDANCE_HOURS` controls how long a start movie is avoided after

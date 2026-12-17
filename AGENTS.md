@@ -758,7 +758,7 @@ MIN_VOTE_COUNT = {
 }
 ```
 
-Results cached to `tmdb_movies.json`. Subsequent runs load from cache and skip all Discover calls.
+Results cached to `tmdb_movies.json`. Subsequent runs load from cache and skip all Discover calls until `MOVIE_CACHE_REFRESH_HOURS` (default 168 hours) has elapsed, or `--refresh-movies` is passed.
 
 **Step 2 — Fetch cast for every movie**
 

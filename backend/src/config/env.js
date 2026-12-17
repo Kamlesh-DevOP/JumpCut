@@ -19,7 +19,7 @@ if (!Number.isInteger(puzzleIntervalMinutes) || puzzleIntervalMinutes <= 0 || 60
   throw new Error('PUZZLE_INTERVAL_MINUTES must be a positive divisor of 60.');
 }
 
-const movieCacheRefreshHours = Number(process.env.MOVIE_CACHE_REFRESH_HOURS ?? 3);
+const movieCacheRefreshHours = Number(process.env.MOVIE_CACHE_REFRESH_HOURS ?? 168);
 if (!Number.isFinite(movieCacheRefreshHours) || movieCacheRefreshHours <= 0) {
   throw new Error('MOVIE_CACHE_REFRESH_HOURS must be a positive number of hours.');
 }

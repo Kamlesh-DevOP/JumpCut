@@ -43,7 +43,7 @@ VALID_HOPS = {4, 5, 6, 7, 8, 9}        # acceptable optimal hop counts for a puz
 TMDB_SLEEP = 0.075               # seconds between TMDB calls (~13 req/sec)
 CACHE_SAVE_INTERVAL = 100        # save cast cache every N movies
 DEFAULT_PUZZLE_INTERVAL_MINUTES = 15
-DEFAULT_MOVIE_CACHE_REFRESH_HOURS = 3
+DEFAULT_MOVIE_CACHE_REFRESH_HOURS = 168
 DEFAULT_RECENT_START_AVOIDANCE_HOURS = 3
 
 ROOT = Path(__file__).resolve().parent
