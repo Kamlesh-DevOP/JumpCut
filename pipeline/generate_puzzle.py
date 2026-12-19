@@ -32,9 +32,9 @@ SUPPORTED_LANGUAGES: dict[str, str] = {
 
 PAGES_PER_LANGUAGE = 40
 MIN_VOTE_COUNT: dict[str, int] = {
-    "tamil":   5,
-    "telugu":  5,
-    "hindi":   5,
+    "tamil":   15,
+    "telugu":  15,
+    "hindi":   15,
     "english": 1000,
 }
 CONNECTOR_PERCENTILE = 0.85      # top 15% by betweenness centrality = connector actors
